@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Playwright browser binaries
+.playwright/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
