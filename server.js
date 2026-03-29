@@ -4,6 +4,7 @@ const { Server } = require('socket.io');
 const { chromium } = require('playwright');
 const QRCode = require('qrcode');
 const os = require('os');
+const fs = require('fs');
 const path = require('path');
 
 const app = express();
@@ -13,7 +14,8 @@ const io = new Server(server, { maxHttpBufferSize: 5e6 });
 const PORT = 3000;
 const W = 1280;
 const H = 720;
-const FPS = 15;
+const FPS = 30;
+const STATE_FILE = path.join(__dirname, '.browser-state.json');
 
 const COLORS = [
   '#6366f1','#8b5cf6','#ec4899','#f97316',
@@ -41,17 +43,35 @@ function participantsList() {
   return Object.entries(participants).map(([id, p]) => ({ id, ...p }));
 }
 
+let browserCtx = null;
+
+async function saveState() {
+  if (!browserCtx) return;
+  try {
+    const state = await browserCtx.storageState();
+    fs.writeFileSync(STATE_FILE, JSON.stringify(state));
+  } catch (_) {}
+}
+
 async function startBrowser() {
   playwrightBrowser = await chromium.launch({
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
   });
-  const ctx = await playwrightBrowser.newContext({
+
+  const hasState = fs.existsSync(STATE_FILE);
+  if (hasState) console.log('  ♻️  Restoring saved session (cookies/logins)...');
+
+  browserCtx = await playwrightBrowser.newContext({
     viewport: { width: W, height: H },
     userAgent:
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    storageState: hasState ? STATE_FILE : undefined,
   });
-  page = await ctx.newPage();
+
+  // Auto-save session state every 30s
+  setInterval(saveState, 30_000);
+  page = await browserCtx.newPage();
 
   page.on('framenavigated', async (frame) => {
     if (frame !== page.mainFrame()) return;
@@ -180,5 +200,13 @@ async function main() {
     console.log(`  Press Ctrl+C to stop.\n`);
   });
 }
+
+// Save session on clean shutdown
+process.on('SIGINT', async () => {
+  console.log('\n  💾 Saving session state...');
+  await saveState();
+  console.log('  ✅ Session saved. Bye!');
+  process.exit(0);
+});
 
 main().catch(console.error);

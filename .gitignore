@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 
+# Playwright browser state (cookies, logins — keep private!)
+.browser-state.json
+
 # Playwright browser binaries
 .playwright/
 

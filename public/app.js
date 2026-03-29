@@ -8,8 +8,7 @@ let myName = '';
 let myId = null;
 let cursors = {};       // { id: DOMElement }
 let sidebarOpen = true;
-let canvasActive = false;
-let hasInteracted = false;
+let selfCursorEl = null;
 
 // ── Elements ──────────────────────────────────────
 const joinModal     = document.getElementById('join-modal');
@@ -63,15 +62,34 @@ joinBtn.addEventListener('click', () => {
   app.classList.remove('hidden');
   app.classList.add('active');
   socket.emit('join', { name: myName });
+  initSelfCursor();
 });
 
 // ── Socket: Welcome (color assignment) ───────────
 socket.on('welcome', ({ color }) => {
   myColor = color;
   colorDot.style.background = color;
+  // Update self-cursor color if already created
+  if (selfCursorEl) {
+    selfCursorEl.querySelector('.cursor-dot').style.background = color;
+    selfCursorEl.querySelector('.cursor-label').style.background = color;
+  }
 });
 
 socket.on('connect', () => { myId = socket.id; });
+
+// ── Self-Cursor (visible on your own canvas) ──────
+function initSelfCursor() {
+  selfCursorEl = document.createElement('div');
+  selfCursorEl.className = 'cursor-el';
+  selfCursorEl.style.display = 'none';
+  selfCursorEl.style.zIndex = '10';
+  selfCursorEl.innerHTML = `
+    <div class="cursor-dot" style="background:${myColor}"></div>
+    <div class="cursor-label" style="background:${myColor}">You</div>
+  `;
+  cursorsLayer.appendChild(selfCursorEl);
+}
 
 // ── Socket: Session State ─────────────────────────
 socket.on('session-state', ({ url, title, isLoading, participants }) => {
@@ -198,11 +216,8 @@ function canvasCoords(e) {
 }
 
 canvas.addEventListener('click', (e) => {
-  if (!hasInteracted) {
-    hasInteracted = true;
-    canvasHint.classList.add('gone');
-    canvas.focus();
-  }
+  canvasHint.classList.add('gone');
+  canvas.focus();
   const c = canvasCoords(e);
   socket.emit('mouse-event', { type: 'click', ...c, button: 'left' });
 });
@@ -219,9 +234,20 @@ canvas.addEventListener('dblclick', (e) => {
 });
 
 canvas.addEventListener('mousemove', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  // Update self-cursor position
+  if (selfCursorEl) {
+    selfCursorEl.style.display = 'flex';
+    selfCursorEl.style.left = (e.clientX - rect.left) + 'px';
+    selfCursorEl.style.top  = (e.clientY - rect.top)  + 'px';
+  }
   const c = canvasCoords(e);
   socket.emit('mouse-move', c);
   socket.emit('mouse-event', { type: 'mousemove', ...c });
+});
+
+canvas.addEventListener('mouseleave', () => {
+  if (selfCursorEl) selfCursorEl.style.display = 'none';
 });
 
 canvas.addEventListener('wheel', (e) => {
@@ -238,7 +264,7 @@ canvas.addEventListener('touchstart', (e) => {
   lastTouch = t;
   const c = canvasCoords(t);
   socket.emit('mouse-event', { type: 'click', ...c, button: 'left' });
-  if (!hasInteracted) { hasInteracted = true; canvasHint.classList.add('gone'); }
+  canvasHint.classList.add('gone');
 }, { passive: false });
 
 canvas.addEventListener('touchmove', (e) => {
